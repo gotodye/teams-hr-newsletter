@@ -33,15 +33,22 @@ def _google_news_zh_tw(terms: tuple[str, ...], when: str = "2d") -> str:
 
 # HR 專業 + 通用管理／領導能力關鍵字（兩者並重）。
 TW_SEARCH_TERMS: tuple[str, ...] = (
-    "人資", "人才", "接班", "組織", "人效", "主管",
-    "領導", "溝通", "決策", "團隊", "教練", "管理", "向上管理",
-    "AI工作", "雇主品牌", "招募", "心理安全",
+    "人力資源", "人才發展", "人才招募", "雇主品牌", "員工體驗", "員工留任",
+    "主管領導", "團隊管理", "績效管理", "職場文化", "教練式領導", "向上管理",
+    "接班計畫", "組織變革", "人才培訓", "心理安全",
+)
+
+# Second zh query — distinct emphasis (leadership / workplace psychology) to
+# widen the pool and reduce the same Taiwan headlines recurring.
+ZH2_SEARCH_TERMS: tuple[str, ...] = (
+    "領導力", "職場心理", "當責", "變革管理", "學習發展", "人才發展", "團隊管理",
 )
 
 HR_FEEDS: dict[str, str] = {
     "Josh Bersin": "https://joshbersin.com/feed/",
     "McKinsey Insights": "https://www.mckinsey.com/insights/rss",
     "HR Dive": "https://www.hrdive.com/feeds/news/",
+    "MIT Sloan MR": "https://sloanreview.mit.edu/feed/",
 }
 
 HR_TOPIC_FEEDS: dict[str, str] = {
@@ -64,6 +71,12 @@ HR_TOPIC_FEEDS: dict[str, str] = {
         "&hl=en-US&gl=US&ceid=US:en"
     ),
     "Google News 台灣": _google_news_zh_tw(TW_SEARCH_TERMS),
+    "Google News 職場領導": _google_news_zh_tw(ZH2_SEARCH_TERMS, when="3d"),
+    "Google News Gallup": (
+        "https://news.google.com/rss/search?"
+        "q=site:gallup.com+workplace+OR+manager+OR+engagement+OR+employee+when:14d"
+        "&hl=en-US&gl=US&ceid=US:en"
+    ),
 }
 
 # Blog-style feeds publish less frequently — allow a longer window per source.
@@ -71,8 +84,11 @@ FEED_LOOKBACK_HOURS: dict[str, int] = {
     "Josh Bersin": 168,
     "McKinsey Insights": 168,
     "HR Dive": 96,
+    "MIT Sloan MR": 168,
     "Google News HBR": 168,
     "Google News 經理人": 168,
+    "Google News 職場領導": 168,
+    "Google News Gallup": 336,
 }
 
 NEWS_AGGREGATOR_SOURCES = frozenset(
@@ -81,6 +97,8 @@ NEWS_AGGREGATOR_SOURCES = frozenset(
         "Google News 台灣",
         "Google News HBR",
         "Google News 經理人",
+        "Google News 職場領導",
+        "Google News Gallup",
     }
 )
 
@@ -122,6 +140,15 @@ AGGREGATOR_TITLE_EXCLUDE: tuple[str, ...] = (
     "違反勞基法",
     "討論牆",
     "涉職場霸凌",
+    # 政治新聞雜訊（寬鬆關鍵字偶爾會抓到政黨/選舉報導）
+    "下台",
+    "國民黨",
+    "民進黨",
+    "立法院",
+    "立委",
+    "總統",
+    "彈劾",
+    "選舉",
 )
 
 _TITLE_EXCLUDE_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -268,6 +295,34 @@ def _dedupe_articles(articles: Iterable[HRArticle]) -> list[HRArticle]:
     return unique
 
 
+def _diversify_by_source(
+    articles: list[HRArticle], limit: int, per_source: int = 2
+) -> list[HRArticle]:
+    """Spread the selection across feeds so one high-volume source can't dominate.
+
+    `articles` is assumed sorted by recency (newest first). Take up to
+    `per_source` from each source in recency order, then fill any remaining
+    slots by recency regardless of source.
+    """
+    picked: list[HRArticle] = []
+    counts: dict[str, int] = {}
+    for article in articles:
+        if len(picked) >= limit:
+            break
+        if counts.get(article.source, 0) < per_source:
+            picked.append(article)
+            counts[article.source] = counts.get(article.source, 0) + 1
+
+    if len(picked) < limit:
+        chosen = {id(a) for a in picked}
+        for article in articles:
+            if len(picked) >= limit:
+                break
+            if id(article) not in chosen:
+                picked.append(article)
+    return picked[:limit]
+
+
 def _collect_articles(
     lookback_hours: int,
     per_feed_lookback: dict[str, int] | None = None,
@@ -319,8 +374,12 @@ def fetch_hr_articles(
         }
         collected = _collect_articles(EXTENDED_LOOKBACK_HOURS, extended)
 
-    articles = _dedupe_articles(collected)[:limit]
-    logger.info("Selected %s HR articles for newsletter", len(articles))
+    articles = _diversify_by_source(_dedupe_articles(collected), limit)
+    logger.info(
+        "Selected %s HR articles for newsletter (sources: %s)",
+        len(articles),
+        ", ".join(sorted({a.source for a in articles})),
+    )
     return articles
 
 

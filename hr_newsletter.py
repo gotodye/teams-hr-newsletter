@@ -17,23 +17,49 @@ logger = logging.getLogger(__name__)
 # Must match adaptive-card button count in hr_main.py
 REFERENCE_ARTICLE_LIMIT = 3
 
-# Daily knowledge angles — HR professional (1-5) + general management/leadership
-# capability (6-10). Rotate so the same focus is not reused within 7 days.
+# Daily knowledge angles — HR professional + general management/leadership
+# capability. Rotate so the same focus is not reused within THEME_LOOKBACK_DAYS.
 DAILY_THEMES: tuple[str, ...] = (
+    # HR 專業
     "人才密度與關鍵職能缺口",
     "招募漏斗與雇主品牌體驗",
     "績效管理與即時回饋",
     "薪酬哲學與內部公平（觀念，非算薪）",
     "高潛人才辨識與接班",
+    "學習發展與技能再造",
+    "員工體驗與留任",
+    "多元共融與公平（文化面，非法規）",
+    # 管理／領導能力
     "教練式領導與一對一對話",
     "向上溝通、跨部門協作與影響力",
     "決策品質、授權與課責",
     "團隊心理安全與高效能團隊",
     "AI 時代的工作設計、人效與個人生產力",
+    "遠距與混合團隊的協作節奏",
+    "變革管理與組織轉型",
+    "難對話與衝突處理",
+    "主管的時間與精力管理",
+    "創新文化與實驗精神",
 )
 
-THEME_LOOKBACK_DAYS = 7
+THEME_LOOKBACK_DAYS = 14
 MAX_THEME_USES_IN_WINDOW = 1
+
+# A rotating "lens" layered on top of the theme so the same topic reads
+# differently on different days (picked independently of the theme).
+LENSES: tuple[str, ...] = (
+    "一個數據或研究發現（用一則具體數字或研究開場，再帶出它的意義）",
+    "一個反直覺觀點（挑戰一個常見但其實有問題的做法）",
+    "一個可馬上套用的工具或框架（給一個具體方法、模板或步驟）",
+    "一個常見錯誤的拆解（點出主管／HR 常犯的一個地雷與修正方式）",
+    "一個真實案例的深掘（把一個做法講深，講清楚它為什麼有效）",
+    "一份自我檢核清單（給 3-5 個可自評的問題或徵兆）",
+    "一個經典概念的新解（用新角度或情境重講一個耳熟能詳的管理概念）",
+    "一個好問題（以一個發人深省的提問收束，讓讀者帶走思考）",
+)
+
+# Friday breaks the daily rhythm; the kind rotates by ISO week number.
+FRIDAY_FORMATS: tuple[str, ...] = ("框架日", "自我檢核", "選書")
 
 _THEME_KEYWORDS: dict[str, tuple[str, ...]] = {
     "人才密度與關鍵職能缺口": (
@@ -67,6 +93,37 @@ _THEME_KEYWORDS: dict[str, tuple[str, ...]] = {
     "AI 時代的工作設計、人效與個人生產力": (
         "generative ai", "automation", "ai job", "productivity", "人效", "工作設計", "自動化", "生產力",
     ),
+    "學習發展與技能再造": (
+        "learning and development", "l&d", "reskilling", "upskilling", "training",
+        "學習", "培訓", "技能再造", "人才發展",
+    ),
+    "員工體驗與留任": (
+        "employee experience", "retention", "onboarding", "turnover", "attrition",
+        "員工體驗", "留任", "離職", "到職",
+    ),
+    "多元共融與公平（文化面，非法規）": (
+        "diversity", "inclusion", "belonging", "equity", "多元", "共融", "包容", "歸屬感",
+    ),
+    "遠距與混合團隊的協作節奏": (
+        "remote", "hybrid", "distributed team", "return to office",
+        "遠距", "混合", "遠端", "回辦公室",
+    ),
+    "變革管理與組織轉型": (
+        "change management", "transformation", "reorg", "restructuring",
+        "變革", "轉型", "改組", "組織重整",
+    ),
+    "難對話與衝突處理": (
+        "difficult conversation", "conflict", "confrontation", "negotiation",
+        "難對話", "衝突", "談判", "化解",
+    ),
+    "主管的時間與精力管理": (
+        "time management", "energy", "focus", "burnout", "prioritization",
+        "時間管理", "精力", "專注", "過勞", "優先",
+    ),
+    "創新文化與實驗精神": (
+        "innovation", "experiment", "creativity", "試錯",
+        "創新", "實驗", "創意", "實驗精神",
+    ),
 }
 
 CASE_LINK_LIMIT = 2  # 國內 + 國外
@@ -84,14 +141,18 @@ _REFERENCE_SECTION = re.compile(
     re.DOTALL,
 )
 
-DOMESTIC_SOURCES = frozenset({"Google News 台灣", "Google News 經理人"})
+DOMESTIC_SOURCES = frozenset(
+    {"Google News 台灣", "Google News 經理人", "Google News 職場領導"}
+)
 INTL_SOURCES = frozenset(
     {
         "Josh Bersin",
         "McKinsey Insights",
         "HR Dive",
+        "MIT Sloan MR",
         "Google News HR",
         "Google News HBR",
+        "Google News Gallup",
     }
 )
 
@@ -267,6 +328,16 @@ def _calendar_theme(day: date) -> str:
     return DAILY_THEMES[day.toordinal() % len(DAILY_THEMES)]
 
 
+def _lens_for_date(day: date) -> str:
+    """Rotate the presentation lens independently of the theme."""
+    return LENSES[day.toordinal() % len(LENSES)]
+
+
+def _friday_kind_for_date(day: date) -> str:
+    """Pick which special format a Friday uses (rotates by ISO week)."""
+    return FRIDAY_FORMATS[day.isocalendar()[1] % len(FRIDAY_FORMATS)]
+
+
 def _recent_calendar_themes(today: date) -> set[str]:
     used: set[str] = set()
     for offset in range(1, THEME_LOOKBACK_DAYS):
@@ -292,7 +363,7 @@ def focus_theme_for_date(
     today: date,
     articles: list[HRArticle] | None = None,
 ) -> str:
-    """Pick today's angle; the same theme is used at most once in any 7-day window."""
+    """Pick today's angle; the same theme is used at most once per THEME_LOOKBACK_DAYS."""
     blocked = _recent_calendar_themes(today)
     calendar = _calendar_theme(today)
     if not articles:
@@ -314,6 +385,7 @@ def focus_theme_for_date(
 
 def _build_user_prompt(today: date, source_block: str, articles: list[HRArticle]) -> str:
     focus_theme = focus_theme_for_date(today, articles)
+    lens = _lens_for_date(today)
 
     return f"""今日日期：{today.isoformat()}
 
@@ -321,9 +393,11 @@ def _build_user_prompt(today: date, source_block: str, articles: list[HRArticle]
 {source_block}
 
 今日主題（必須作為主軸，勿改寫成與主題無關的套話）：{focus_theme}
+今日呈現視角（請用這個視角來寫「今日新知」與「帶走的重點」，讓每天讀起來不一樣）：{lens}
 - 同一主題 {THEME_LOOKBACK_DAYS} 天內最多使用 {MAX_THEME_USES_IN_WINDOW} 次
 - 「今日新知」段須點到上方實際素材中的 1-2 則（用標題或現象，勿寫網址）
 - 內容以「讀者能學到、能帶走」為目標，可涵蓋人資專業或通用管理／領導能力
+- 請讓今日的寫法貼合上面的「呈現視角」，不要每天都用同一種開場與句型
 - 實作參考的產業或做法須貼近今日主題；避免反覆使用同一間公司或同一套故事
 
 請嚴格依照以下格式輸出（不要加任何前言或結語）：
@@ -351,6 +425,61 @@ CASE_LINKS:
 （CASE_LINKS 區塊由系統轉為 Teams 按鈕，勿出現在正文；若未提供，系統會自動從素材補上）
 
 （📌 今日延伸閱讀區塊由系統自動附加，AI 無需輸出）
+"""
+
+
+_FRIDAY_BODIES: dict[str, str] = {
+    "框架日": """主旨：【HR ✕ 管理新知·週五框架日】[框架名稱] ✕ [它幫你解決的問題]
+
+🧰 本週框架
+[挑一個經典 HR／管理框架或工具，如 GROW 教練模型、SBI 回饋法、Eisenhower 矩陣、RACI、情境領導、OKR… 擇一；一句話說明它是什麼、解決什麼問題]
+
+🔍 怎麼運作
+[用 2-4 個步驟或要素拆解這個框架，讓讀者看得懂、記得住]
+
+🎯 這週試試看
+[給一個「本週就能在工作中套用一次」的小練習]""",
+    "自我檢核": """主旨：【HR ✕ 管理新知·週五自我檢核】[主題] ✕ 花 3 分鐘自評
+
+🪞 本週自我檢核
+[挑一個管理／HR 面向；一句話說明為什麼值得花 3 分鐘檢視]
+
+✅ 檢核清單
+[列 5 個可以 yes/no 自評的問題或徵兆，每行一題]
+
+🎯 如果你中了 2 題以上
+[給一個具體、可馬上開始的下一步]""",
+    "選書": """主旨：【HR ✕ 管理新知·週五選書】[書名] ✕ [核心收穫]
+
+📖 本週選書
+[挑一本管理／HR／組織行為的好書，中外皆可；一句話說明它在講什麼、適合誰讀]
+
+💡 三個帶走的重點
+[用 3 點摘出書中最實用的觀念，條列]
+
+🎯 讀前先想
+[給一個讀這本書前可以先問自己的問題]""",
+}
+
+
+def _build_friday_prompt(
+    today: date, source_block: str, articles: list[HRArticle], kind: str
+) -> str:
+    body = _FRIDAY_BODIES[kind]
+    return f"""今日日期：{today.isoformat()}（週五{kind}特別版）
+
+以下是系統抓取的全球 HR / 管理媒體與社群趨勢素材（可當延伸閱讀或靈感，不必全用）：
+{source_block}
+
+今日為「週五{kind}」特別版，請跳脫平日的三段式，改用下方指定格式，讓讀者週末前換換口味。
+
+請嚴格依照以下格式輸出（不要加任何前言或結語）：
+- 請勿在本文輸出任何 http/https 網址（連結由系統另外以 Teams 按鈕呈現）
+- 使用繁體中文，正文控制在 350-450 字
+- 「心理安全」若出現僅指互信、可發聲的團隊氛圍，勿寫成勞檢或工安
+- 不需輸出 CASE_LINKS 或參考來源區塊，系統會自動附加延伸閱讀
+
+{body}
 """
 
 
@@ -471,7 +600,18 @@ def generate_hr_newsletter(today: date) -> tuple[str, str, list[HRArticle], list
     """Return (newsletter_text, subject_line, source_articles, case_links)."""
     articles = fetch_hr_articles()
     source_block = format_sources_for_prompt(articles)
-    prompt = _build_user_prompt(today, source_block, articles)
+
+    if today.weekday() == 4:  # Friday — special edition to break the daily rhythm
+        friday_kind = _friday_kind_for_date(today)
+        prompt = _build_friday_prompt(today, source_block, articles, friday_kind)
+        logger.info("Friday special edition: kind=%s", friday_kind)
+    else:
+        prompt = _build_user_prompt(today, source_block, articles)
+        logger.info(
+            "Daily edition: theme=%s | lens=%s",
+            focus_theme_for_date(today, articles),
+            _lens_for_date(today).split("（")[0],
+        )
 
     provider = os.environ.get("AI_PROVIDER", "gemini").lower()
     if provider == "gemini":
@@ -490,9 +630,8 @@ def generate_hr_newsletter(today: date) -> tuple[str, str, list[HRArticle], list
     newsletter, case_links = finalize_newsletter(raw, articles)
     subject = _extract_subject(newsletter)
     logger.info(
-        "HR newsletter generated (%s chars, %s case links, theme=%s)",
+        "HR newsletter generated (%s chars, %s case links)",
         len(newsletter),
         len(case_links),
-        focus_theme_for_date(today, articles),
     )
     return newsletter, subject, articles, case_links
