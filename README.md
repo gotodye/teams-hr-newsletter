@@ -1,13 +1,13 @@
 # HR ✕ 管理新知
 
-每日 **06:00（台灣時間）** 由 **Power Automate 排程**觸發，自動抓取 HBR、Josh Bersin、McKinsey、經理人 等來源，生成一封**學習型「HR ✕ 管理新知」**（380–460 字，涵蓋人資專業與管理／領導能力），透過 **Power Automate** 發送至 Microsoft Teams **私訊**。
+每日 **06:00（台灣時間）** 由 **Power Automate 排程**觸發，自動抓取 HBR、Josh Bersin、McKinsey、經理人 等來源，生成一封**學習型「HR ✕ 管理新知」**（250–350 字，涵蓋人資專業與管理／領導能力），透過 **Power Automate** 發送至 Microsoft Teams **私訊**。
 
 > 晨間推播機器人已獨立至 [teams-morning-bot](https://github.com/gotodye/teams-morning-bot)。
 
 ## 功能
 
 - 抓取全球 HR / 管理 / 領導力媒體 RSS（近 48 小時），跨來源平衡選文避免單一來源洗版
-- AI 生成學習型新知（📈 今日新知 / 💡 為什麼重要 / 🎯 帶走的重點，預設 Gemini）
+- AI 生成學習型新知（精簡兩段式：💡 今日新知 / 🎯 怎麼用，預設 Gemini）
 - 每日「角度輪替」＋ 18 題題庫（14 天內不重複），降低內容重複感
 - 週五特別版輪替（框架日 / 自我檢核 / 選書）打破每日同一骨架
 - 透過 Power Automate Adaptive Card 發送至指定收件人
